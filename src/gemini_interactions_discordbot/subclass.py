@@ -8,6 +8,9 @@ import google.genai
 class BotClientSubclass(discord.Bot):
     BOTNAME: str = "gemini_interactions_discordbot"
 
+    def __init__(self, *, max_messages: int | None = 100) -> None:
+        super().__init__(max_messages=max_messages)
+
     # Run services
     async def service_register(self) -> None:
         self.csession_aiohttp: aiohttp.ClientSession = aiohttp.ClientSession(

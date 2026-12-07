@@ -1,3 +1,6 @@
+import asyncio
+from contextlib import nullcontext
+
 import discord
 from discord.ext import commands
 
@@ -14,6 +17,7 @@ def chunk_message(message: str, chunk_size: int = 2000) -> list[str]:
 class EventListeners(commands.Cog):
     def __init__(self, bot: BotClient):  # pyright: ignore[reportMissingSuperCall]
         self.bot: BotClient = bot
+        self._attachment_semaphore: asyncio.Semaphore = asyncio.Semaphore(1)
 
     # clear message
     @commands.slash_command(description="Clear your messages")
@@ -42,9 +46,10 @@ class EventListeners(commands.Cog):
         # Init agent
         agent_instance = Agent(self.bot, message)
 
-        # Generate response
+        # Generate response (serialize attachment turns to bound peak RAM on small VMs)
+        limiter = self._attachment_semaphore if message.attachments else nullcontext()
         try:
-            async with message.channel.typing():
+            async with limiter, message.channel.typing():
                 response = await agent_instance.generate_response(cleaned_message)
 
             # Send response

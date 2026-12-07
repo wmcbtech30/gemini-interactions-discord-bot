@@ -5,7 +5,9 @@ from google.genai.interactions import GenerationConfigParam, Interaction
 from gemini_interactions_discordbot import BotClient
 from gemini_interactions_discordbot.gemini.config import load_config
 from gemini_interactions_discordbot.gemini.files import (
-    MAX_FILE_SIZE_BYTES,
+    MAX_IMAGE_DOWNLOAD_BYTES,
+    MAX_INLINE_FILE_SIZE_BYTES,
+    MAX_TOTAL_INLINE_BYTES,
     encode_file,
 )
 from gemini_interactions_discordbot.gemini.threads import (
@@ -97,20 +99,34 @@ class GoogleAgent:
             {'type': 'text', 'text': prompt}
         ]
 
-        # Download attachments, base64-encode them, and append them as prompt
+        # Download attachments, compress images, base64-encode them, and append them as prompt
         if self.context.attachments:
+            total_encoded_bytes = 0
             for attachment in self.context.attachments:
                 # Throw exception if the file does not have mime type
                 if not attachment.content_type:
                     raise ValueError(f"Attachment {attachment.filename} does not have a mime type")
 
-                # Throw exception if the file exceeds 20 MB
-                if attachment.size > MAX_FILE_SIZE_BYTES:
-                    raise ValueError(f"Attachment {attachment.filename} exceeds the 20 MB size limit")
-
-                # Encode to base64
-                encoded_data = await encode_file(self.bot.csession_aiohttp, attachment.url)
                 mime_type = attachment.content_type.split(";")[0].strip()
+                size_limit = (
+                    MAX_IMAGE_DOWNLOAD_BYTES
+                    if mime_type.startswith("image/")
+                    else MAX_INLINE_FILE_SIZE_BYTES
+                )
+                if attachment.size > size_limit:
+                    raise ValueError(
+                        f"Attachment {attachment.filename} exceeds the {size_limit // (1024 * 1024)} MB size limit"
+                    )
+
+                # Compress (if static image) and encode to base64 off the event loop
+                encoded_data, mime_type, encoded_size = await encode_file(
+                    self.bot.csession_aiohttp, attachment.url, mime_type
+                )
+                total_encoded_bytes += encoded_size
+                if total_encoded_bytes > MAX_TOTAL_INLINE_BYTES:
+                    raise ValueError(
+                        f"Total attachment size exceeds the {MAX_TOTAL_INLINE_BYTES // (1024 * 1024)} MB limit"
+                    )
 
                 # Determine mimetypes
                 modality_type = None
@@ -149,16 +165,19 @@ class GoogleAgent:
         if loaded_config.max_output_tokens is not None:
             generation_config["max_output_tokens"] = loaded_config.max_output_tokens
 
-        response: Interaction = await self.genai_client.aio.interactions.create(  # pyright: ignore[reportAssignmentType]
-            model=loaded_config.model,
-            service_tier=loaded_config.service_tier,
-            generation_config=generation_config,
-            tools=tools,
-            stream=False,
-            previous_interaction_id=thread_id,
-            system_instruction=SYSTEM_INSTRUCTIONS,
-            input=input_prompts,
-        )
+        try:
+            response: Interaction = await self.genai_client.aio.interactions.create(  # pyright: ignore[reportAssignmentType]
+                model=loaded_config.model,
+                service_tier=loaded_config.service_tier,
+                generation_config=generation_config,
+                tools=tools,
+                stream=False,
+                previous_interaction_id=thread_id,
+                system_instruction=SYSTEM_INSTRUCTIONS,
+                input=input_prompts,
+            )
+        finally:
+            input_prompts.clear()
 
         if not response.id:
             return "No response including it's associated ID generated"
