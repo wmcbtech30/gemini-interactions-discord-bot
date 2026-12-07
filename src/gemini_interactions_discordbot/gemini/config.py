@@ -12,6 +12,11 @@ class AgentConfig(BaseModel):
     web_search: bool = Field(default=False, description="Use Google Search to ground the model")
     reasoning_effort: Literal["low", "medium", "high"] = Field(default="low", description="The level of reasoning effort to use")
     service_tier: Literal["flex", "priority"] | None = Field(default=None, description="The service tier to use")
+    max_output_tokens: int | None = Field(
+        default=None,
+        gt=0,
+        description="Maximum combined thinking and output tokens per response",
+    )
 
 # Parse and load the config
 # TODO: store this within the entire bot lifecycle rather than reloading it each time

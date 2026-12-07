@@ -1,6 +1,6 @@
 import discord
 import google.genai
-from google.genai.interactions import Interaction
+from google.genai.interactions import GenerationConfigParam, Interaction
 
 from gemini_interactions_discordbot import BotClient
 from gemini_interactions_discordbot.gemini.config import load_config
@@ -143,12 +143,16 @@ class GoogleAgent:
         if loaded_config.web_search:
             tools.append({'type': 'google_search'})
 
+        generation_config: GenerationConfigParam = {
+            "thinking_level": loaded_config.reasoning_effort,
+        }
+        if loaded_config.max_output_tokens is not None:
+            generation_config["max_output_tokens"] = loaded_config.max_output_tokens
+
         response: Interaction = await self.genai_client.aio.interactions.create(  # pyright: ignore[reportAssignmentType]
             model=loaded_config.model,
             service_tier=loaded_config.service_tier,
-            generation_config={
-                "thinking_level": loaded_config.reasoning_effort
-            },
+            generation_config=generation_config,
             tools=tools,
             stream=False,
             previous_interaction_id=thread_id,

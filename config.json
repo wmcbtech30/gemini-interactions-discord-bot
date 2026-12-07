@@ -2,5 +2,6 @@
   "model": "gemini-4-carbon",
   "service_tier": "flex",
   "reasoning_effort": "medium",
-  "web_search": false
+  "web_search": false,
+  "max_output_tokens": 32768
 }
